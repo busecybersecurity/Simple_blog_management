@@ -1,12 +1,20 @@
 from datetime import datetime
 
+from src.storage import Storage
+
 
 class BlogManager:
-    """Manages blog posts and categories in memory."""
+    """Manages blog posts and categories with optional JSON storage."""
 
-    def __init__(self):
-        self.posts = []
-        self.next_id = 1
+    def __init__(self, storage: Storage | None = None) -> None:
+        self.storage = storage
+        self.posts = self.storage.load_posts() if self.storage is not None else []
+        max_id = max((post.get("id", 0) for post in self.posts), default=0)
+        self.next_id = max_id + 1
+
+    def _persist(self) -> None:
+        if self.storage is not None:
+            self.storage.save_posts(self.posts)
 
     def add_post(self, title, content, category="General", author="Buse"):
         """Create and add a new blog post."""
@@ -27,6 +35,7 @@ class BlogManager:
         }
         self.posts.append(post)
         self.next_id += 1
+        self._persist()
         return post
 
     def list_posts(self, category=None):
@@ -34,6 +43,10 @@ class BlogManager:
         if not category:
             return list(self.posts)
 
+        return self.filter_by_category(category)
+
+    def filter_by_category(self, category):
+        """Return posts matching the given category (case-insensitive)."""
         target_category = category.strip().lower()
         return [
             post for post in self.posts
@@ -47,23 +60,37 @@ class BlogManager:
                 return post
         return None
 
-    def update_post(self, post_id, new_title=None, new_content=None, new_category=None):
-        """Update an existing post's title, content, or category."""
+    def update_post(
+        self,
+        post_id,
+        title=None,
+        content=None,
+        category=None,
+        new_title=None,
+        new_content=None,
+        new_category=None,
+    ):
+        """Update an existing post and return it, or None if not found."""
         post = self.find_post(post_id)
         if not post:
-            return False
+            return None
 
-        if new_title is not None and new_title.strip():
-            post["title"] = new_title.strip()
+        target_title = title if title is not None else new_title
+        target_content = content if content is not None else new_content
+        target_category = category if category is not None else new_category
 
-        if new_content is not None and new_content.strip():
-            post["content"] = new_content.strip()
+        if target_title is not None and target_title.strip():
+            post["title"] = target_title.strip()
 
-        if new_category is not None and new_category.strip():
-            post["category"] = new_category.strip()
+        if target_content is not None and target_content.strip():
+            post["content"] = target_content.strip()
+
+        if target_category is not None and target_category.strip():
+            post["category"] = target_category.strip()
 
         post["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
-        return True
+        self._persist()
+        return post
 
     def delete_post(self, post_id):
         """Delete a post by its ID."""
@@ -72,6 +99,7 @@ class BlogManager:
             return False
 
         self.posts.remove(post)
+        self._persist()
         return True
 
     def list_categories(self):
@@ -83,7 +111,6 @@ class BlogManager:
 if __name__ == "__main__":
     manager = BlogManager()
 
-    # Create sample posts
     manager.add_post(
         title="First Steps with Python",
         content="Rebuilding my blog project in clean Python.",
@@ -95,15 +122,11 @@ if __name__ == "__main__":
         category="SQL",
     )
 
-    # Read posts
     print("All Posts:")
     for item in manager.list_posts():
         print(f"[{item['id']}] ({item['category']}) {item['title']} - {item['content']}")
 
-    # Update post #1
-    manager.update_post(1, new_title="First Steps with Python (Updated)")
-
-    # Delete post #2
+    manager.update_post(1, title="First Steps with Python (Updated)")
     manager.delete_post(2)
 
     print("\nRemaining Posts:")
